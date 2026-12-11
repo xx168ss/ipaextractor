@@ -1,0 +1,45 @@
+name: build-ipa
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Unpack sources
+        run: |
+          mkdir -p proj
+          unzip -q src.zip -d proj
+          ls -la proj
+
+      - name: Install tools
+        run: |
+          brew install xcodegen || true
+          brew install ldid || true
+
+      - name: Generate project
+        working-directory: proj
+        run: xcodegen generate
+
+      - name: Build
+        working-directory: proj
+        run: |
+          xcodebuild -project IPAExtractor.xcodeproj -scheme IPAExtractor -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Package IPA
+        working-directory: proj
+        run: |
+          APP=build/Build/Products/Release-iphoneos/IPAExtractor.app
+          if command -v ldid >/dev/null; then ldid -SIPAExtractor.entitlements "$APP/IPAExtractor"; else codesign --force --sign - "$APP/IPAExtractor"; fi
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry ../IPAExtractor-unsigned.ipa Payload
+          ls -lh ../IPAExtractor-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPAExtractor-ipa
+          path: IPAExtractor-unsigned.ipa
